@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BB84 量子密钥分发 — 交互式演示</title>
+<style>
+  :root {
+    --plus: #3b82f6; --cross: #f59e0b;
+    --alice: #8b5cf6; --bob: #10b981; --eve: #ef4444;
+    --bg: #0b1120; --panel: #111827; --border: #1e293b;
+    --text: #e2e8f0; --text2: #94a3b8;
+    --good: #22c55e; --bad: #ef4444; --warn: #f59e0b;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; overflow-x: hidden;
+    transition: background 0.6s, box-shadow 0.6s;
+  }
+  body.intruded {
+    background: #1a0505;
+    box-shadow: inset 0 0 200px rgba(239,68,68,0.25);
+    animation: bgPulse 1.5s ease-in-out infinite;
+  }
+  @keyframes bgPulse {
+    0%,100% { box-shadow: inset 0 0 150px rgba(239,68,68,0.15); }
+    50%     { box-shadow: inset 0 0 300px rgba(239,68,68,0.45); }
+  }
+  .container { max-width: 1600px; width: 96%; margin: 0 auto; padding: 10px 12px; }
+
+  /* ── Header ── */
+  h1 {
+    text-align: center; font-size: clamp(1.1rem, 2.5vw, 1.6rem);
+    background: linear-gradient(135deg, var(--alice), var(--bob));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text; margin-bottom: 2px;
+  }
+  .subtitle { text-align: center; color: var(--text2); font-size: 0.78rem; margin-bottom: 10px; }
+
+  /* ── Collapsible Stats Chip ── */
+  .stats-chip-wrap { display: flex; justify-content: center; margin-bottom: 8px; }
+  .stats-chip {
+    display: inline-flex; align-items: center; gap: 10px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 20px; padding: 5px 14px; cursor: pointer;
+    font-size: 0.78rem; transition: all 0.25s ease;
+    user-select: none;
+  }
+  .stats-chip:hover { border-color: var(--alice); }
+  .stats-chip .chip-val { font-weight: 700; font-size: 0.85rem; }
+  .stats-chip .chip-divider { width: 1px; height: 14px; background: var(--border); }
+  .stats-chip .chip-icon { transition: transform 0.3s; font-size: 0.65rem; }
+  .stats-expanded {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+    max-height: 0; overflow: hidden; opacity: 0;
+    transition: max-height 0.4s ease, opacity 0.3s ease, margin 0.3s ease;
+    margin: 0 8px;
+  }
+  .stats-expanded.open { max-height: 120px; opacity: 1; margin: 8px; }
+  .stat-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 12px; text-align: center;
+    transition: all 0.3s;
+  }
+  .stat-card .val { font-size: 1.3rem; font-weight: 700; }
+  .stat-card .lbl { font-size: 0.65rem; color: var(--text2); }
+  .stat-card.good .val { color: var(--good); }
+  .stat-card.bad .val { color: var(--bad); }
+  .stat-card.warn .val { color: var(--warn); }
+  @media (max-width: 600px) { .stats-expanded { grid-template-columns: repeat(3, 1fr); } }
+
+  /* ── Main 3-column ── */
+  .main-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  @media (max-width: 860px) {
+    .main-row { grid-template-columns: 1fr; }
+  }
+
+  .party {
+    background: var(--panel); border: 2px solid var(--border);
+    border-radius: 14px; padding: 14px;
+    transition: all 0.35s ease;
+    position: relative;
+  }
+  .party.alice { border-color: rgba(139,92,246,0.3); }
+  .party.bob   { border-color: rgba(16,185,129,0.3); }
+  .party.eve   { border-color: rgba(239,68,68,0.3); display: none; }
+  .party.eve.visible { display: block; }
+  .party.active {
+    border-color: rgba(139,92,246,0.9);
+    box-shadow: 0 0 24px rgba(139,92,246,0.2);
+  }
+  .party.bob.active {
+    border-color: rgba(16,185,129,0.9);
+    box-shadow: 0 0 24px rgba(16,185,129,0.2);
+  }
+  .party.eve.active {
+    border-color: rgba(239,68,68,0.9);
+    box-shadow: 0 0 24px rgba(239,68,68,0.2);
+  }
+
+  .party-header {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 10px;
+  }
+  .party-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+  .party-dot.a { background: var(--alice); }
+  .party-dot.b { background: var(--bob); }
+  .party-dot.e { background: var(--eve); animation: dotPulse 1s infinite; }
+  @keyframes dotPulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .party-name { font-weight: 700; font-size: 0.95rem; }
+  .party-role { font-size: 0.68rem; color: var(--text2); }
+
+  /* ── Intrusion Alert Banner ── */
+  .alert-banner {
+    position: fixed; top: 0; left: 0; right: 0;
+    background: linear-gradient(90deg, #7f1d1d, #991b1b, #7f1d1d);
+    color: #fecaca; text-align: center; padding: 10px 20px;
+    font-weight: 700; font-size: 0.95rem; letter-spacing: 2px;
+    z-index: 200; transform: translateY(-100%);
+    transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    box-shadow: 0 4px 30px rgba(239,68,68,0.5);
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+  }
+  .alert-banner.show { transform: translateY(0); }
+  .alert-banner .alert-icon {
+    font-size: 1.4rem; animation: alertShake 0.5s ease-in-out infinite;
+  }
+  @keyframes alertShake {
+    0%,100% { transform: rotate(0deg); }
+    25%     { transform: rotate(-5deg); }
+    75%     { transform: rotate(5deg); }
+  }
+
+  /* ── Photon strip ── */
+  .photon-strip {
+    display: flex; flex-wrap: wrap; gap: 2px; justify-content: flex-start;
+    min-height: 38px; align-items: center;
+    padding: 2px 0; transition: all 0.3s;
+  }
+  .photon-strip .placeholder {
+    color: var(--text2); font-size: 0.75rem; padding: 8px 0;
+  }
+
+  .photon-wrap {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 0; transition: all 0.4s ease;
+  }
+  .photon-circle {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    border: 1.5px solid var(--border); font-size: 0.55rem; font-weight: 700;
+    transition: all 0.35s ease;
+    background: rgba(30,41,59,0.8);
+  }
+  .photon-circle.basis-plus  { border-color: var(--plus);  color: var(--plus);  background: rgba(59,130,246,0.1); }
+  .photon-circle.basis-cross { border-color: var(--cross); color: var(--cross); background: rgba(245,158,11,0.1); }
+  .photon-circle .deg-text { font-size: 0.6rem; font-weight: 700; }
+  .photon-info {
+    display: flex; gap: 1px; align-items: center;
+    font-size: 0.6rem; font-weight: 600; line-height: 1;
+    transition: all 0.3s;
+  }
+  .photon-info .pi-bit { font-size: 0.6rem; }
+  .photon-info .pi-basis { font-size: 0.55rem; }
+  .bit-1 { color: #4ade80; }
+  .bit-0 { color: #f87171; }
+  .basis-p { color: var(--plus); }
+  .basis-x { color: var(--cross); }
+
+  .photon-wrap.match .photon-circle {
+    box-shadow: 0 0 8px rgba(34,197,94,0.35);
+    border-color: var(--good);
+  }
+  .photon-wrap.mismatch .photon-circle {
+    opacity: 0.4;
+  }
+  .photon-wrap.sending {
+    animation: photonFly 0.6s ease-out;
+  }
+  @keyframes photonFly {
+    0% { transform: translateX(0) scale(1); opacity: 1; }
+    40% { transform: translateX(20px) scale(1.08); opacity: 0.7; }
+    100% { transform: translateX(0) scale(1); opacity: 1; }
+  }
+
+  /* ── Party buttons ── */
+  .party-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .party-btn {
+    padding: 6px 12px; border-radius: 7px; border: none;
+    font-size: 0.73rem; font-weight: 600; cursor: pointer;
+    transition: all 0.2s ease; color: #fff;
+    white-space: nowrap;
+  }
+  .party-btn:not(:disabled):hover { transform: translateY(-1px); filter: brightness(1.2); }
+  .party-btn:not(:disabled):active { transform: scale(0.97); }
+  .party-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn-alice { background: var(--alice); }
+  .btn-bob   { background: var(--bob); }
+  .btn-eve   { background: var(--eve); }
+  .btn-shared { background: #6366f1; }
+
+  /* ── Channel column ── */
+  .channel-col {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; padding: 8px 4px;
+  }
+  .ch-line {
+    width: 100%; height: 3px;
+    background: linear-gradient(90deg, var(--alice), var(--bob));
+    border-radius: 2px; position: relative;
+  }
+  .ch-label { font-size: 0.65rem; color: var(--text2); }
+  .ch-photons {
+    display: flex; flex-wrap: wrap; gap: 3px; justify-content: center;
+    min-height: 36px; align-items: center;
+  }
+  .ch-photon {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: rgba(139,92,246,0.15); border: 1px solid rgba(139,92,246,0.4);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.4rem; color: var(--alice);
+    animation: chGlow 1.5s ease-in-out infinite;
+    transition: all 0.3s;
+  }
+  @keyframes chGlow { 0%,100%{box-shadow:0 0 4px rgba(139,92,246,0.3)} 50%{box-shadow:0 0 12px rgba(139,92,246,0.6)} }
+  .ch-pub {
+    border-top: 1px dashed var(--border); padding-top: 8px; width: 100%; text-align: center;
+  }
+  .ch-pub-label { font-size: 0.65rem; color: var(--text2); }
+
+  /* ── Eve row ── */
+  .eve-row {
+    display: grid; grid-template-columns: 1fr;
+    margin-bottom: 10px; transition: all 0.4s ease;
+  }
+  .eve-row .party { max-height: 0; overflow: hidden; padding: 0 14px; border-width: 0; opacity: 0; transition: all 0.4s ease; }
+  .eve-row .party.visible { max-height: 300px; padding: 14px; border-width: 2px; opacity: 1; }
+
+  /* ── BB84 Table ── */
+  .table-section { margin-bottom: 10px; }
+  .table-section h3 { font-size: 0.85rem; margin-bottom: 4px; }
+  .table-scroll {
+    overflow-x: auto; max-width: 100%;
+  }
+  .bb84-table {
+    width: 100%; border-collapse: collapse; font-size: 0.63rem;
+    background: var(--panel); border-radius: 8px; overflow: hidden;
+  }
+  .bb84-table th, .bb84-table td {
+    padding: 2px 3px; text-align: center; border: 1px solid var(--border);
+  }
+  .bb84-table th { background: rgba(139,92,246,0.15); font-weight: 600; white-space: nowrap; }
+  .bb84-table .row-label { background: rgba(139,92,246,0.08); font-weight: 600; text-align: left; white-space: nowrap; }
+  .bb84-table .match { background: rgba(34,197,94,0.12); color: var(--good); }
+  .bb84-table .mismatch { background: rgba(239,68,68,0.1); color: var(--bad); }
+  .bb84-table .strike { text-decoration: line-through; opacity: 0.35; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 20px; font-size: 0.82rem;
+    z-index: 100; opacity: 0; transition: opacity 0.35s;
+    pointer-events: none; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+  .toast.show { opacity: 1; }
+
+  /* ── Bottom bar ── */
+  .bottom-bar {
+    display: flex; justify-content: center; gap: 8px; margin-top: 8px; flex-wrap: wrap;
+  }
+  .bottom-bar button {
+    padding: 7px 16px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); font-size: 0.75rem;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .bottom-bar button:hover { border-color: var(--alice); }
+  .btn-reset { color: var(--bad) !important; }
+  .footer { text-align: center; font-size: 0.65rem; color: var(--text2); margin-top: 10px; padding: 8px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>BB84 量子密钥分发协议</h1>
+  <p class="subtitle">Alice 与 Bob 的量子安全通信 — 点击各方模块触发操作</p>
+
+  <!-- Collapsible Stats -->
+  <div class="stats-chip-wrap">
+    <div class="stats-chip" id="statsChip" onclick="toggleStats()" title="点击展开统计">
+      <span>光子:<b id="chipN">32</b></span><span class="chip-divider"></span>
+      <span>基一致:<b class="chip-val" id="chipMatch">-</b></span><span class="chip-divider"></span>
+      <span>误码:<b class="chip-val" id="chipErr">-</b></span><span class="chip-divider"></span>
+      <span>密钥:<b class="chip-val" id="chipKey">-</b></span>
+      <span class="chip-icon" id="chipIcon">▾</span>
+    </div>
+  </div>
+  <div class="stats-expanded" id="statsExpanded">
+    <div class="stat-card"><div class="val" id="statN">12</div><div class="lbl">发送光子</div></div>
+    <div class="stat-card good"><div class="val" id="statMatch">-</div><div class="lbl">基一致（筛用）</div></div>
+    <div class="stat-card warn"><div class="val" id="statErr">-</div><div class="lbl">抽样误码率</div></div>
+    <div class="stat-card good"><div class="val" id="statKey">-</div><div class="lbl">最终密钥长度</div></div>
+    <div class="stat-card bad" id="statEveCard" style="display:none"><div class="val" id="statEve">-</div><div class="lbl">窃听检测</div></div>
+  </div>
+
+  <!-- Intrusion Alert -->
+  <div class="alert-banner" id="alertBanner">
+    <span class="alert-icon">⚠</span> SURVEILLANCE DETECTED — 量子信道存在窃听！本轮密钥不安全！
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Legend -->
+  <div style="display:flex;gap:16px;justify-content:center;font-size:0.68rem;margin-bottom:8px;flex-wrap:wrap;color:var(--text2)">
+    <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--plus);margin-right:4px"></span>+ 基 (0°/90°)</span>
+    <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--cross);margin-right:4px"></span>× 基 (45°/135°)</span>
+    <span>编码: +基 1→0° 0→90° | ×基 1→45° 0→135°</span>
+  </div>
+
+  <!-- Main 3-column: Alice | Channel | Bob -->
+  <div class="main-row">
+    <!-- Alice -->
+    <div class="party alice active" id="alicePanel">
+      <div class="party-header">
+        <span class="party-dot a"></span>
+        <span class="party-name">Alice</span>
+        <span class="party-role">发送方</span>
+      </div>
+      <div class="photon-strip" id="aliceStrip">
+        <span class="placeholder">等待生成随机数据...</span>
+      </div>
+      <div class="party-actions">
+        <button class="party-btn btn-alice" id="btnAliceGen" onclick="aliceGenerate()">① 生成随机数据</button>
+        <button class="party-btn btn-alice" id="btnAliceSend" onclick="aliceSend()" disabled>② 编码并发送光子</button>
+        <button class="party-btn btn-alice" id="btnAliceCompare" onclick="aliceCompare()" disabled>⑤ 比对基并筛选</button>
+      </div>
+    </div>
+
+    <!-- Channel -->
+    <div class="channel-col">
+      <div style="font-size:0.78rem;font-weight:600;color:var(--alice)">量子信道</div>
+      <div class="ch-line"></div>
+      <div class="ch-label">单光子 →</div>
+      <div class="ch-photons" id="chPhotons"></div>
+      <div class="ch-pub">
+        <div class="ch-pub-label" style="font-weight:600;color:var(--bob)">经典公开信道</div>
+        <div class="ch-pub-label" id="chPubInfo" style="margin-top:4px">等待通信...</div>
+      </div>
+    </div>
+
+    <!-- Bob -->
+    <div class="party bob" id="bobPanel">
+      <div class="party-header">
+        <span class="party-dot b"></span>
+        <span class="party-name">Bob</span>
+        <span class="party-role">接收方</span>
+      </div>
+      <div class="photon-strip" id="bobStrip">
+        <span class="placeholder">等待接收光子...</span>
+      </div>
+      <div class="party-actions">
+        <button class="party-btn btn-bob" id="btnBobMeasure" onclick="bobMeasure()" disabled>③ 随机选基测量</button>
+        <button class="party-btn btn-bob" id="btnBobPublish" onclick="bobPublish()" disabled>④ 公布测量基</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Eve Row -->
+  <div class="eve-row">
+    <div class="party eve" id="evePanel">
+      <div class="party-header">
+        <span class="party-dot e"></span>
+        <span class="party-name">Eve</span>
+        <span class="party-role">窃听者 — 截获→测量→重发</span>
+      </div>
+      <div class="photon-strip" id="eveStrip">
+        <span class="placeholder">等待截获光子...</span>
+      </div>
+      <div class="party-actions">
+        <button class="party-btn btn-eve" id="btnEveIntercept" onclick="eveIntercept()" disabled>截获并重发光子</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared actions -->
+  <div style="display:flex;justify-content:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+    <button class="party-btn btn-shared" id="btnCheck" onclick="doCheck()" disabled>⑥ 抽样校验</button>
+    <button class="party-btn btn-shared" id="btnFinal" onclick="doFinal()" disabled>⑦ 生成最终私钥</button>
+  </div>
+
+  <!-- BB84 Table -->
+  <div class="table-section">
+    <h3>BB84 协议数据表</h3>
+    <div class="table-scroll">
+      <table class="bb84-table" id="bb84Table"></table>
+    </div>
+  </div>
+
+  <!-- Bottom bar -->
+  <div class="bottom-bar">
+    <span style="display:flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--text2)">
+      光子数:
+      <select id="bitCount" onchange="changeN()" style="background:var(--panel);color:var(--text);border:1px solid var(--border);padding:4px 8px;border-radius:5px;font-size:0.75rem">
+        <option value="32" selected>32</option><option value="48">48</option><option value="64">64</option><option value="96">96</option>
+      </select>
+    </span>
+    <button id="btnEveToggle" onclick="toggleEve()" style="border-color:var(--eve);color:var(--eve)">Eve 窃听: 关</button>
+    <button onclick="autoPlay()">▶ 自动演示</button>
+    <button class="btn-reset" onclick="resetAll()">重置</button>
+  </div>
+  <div class="footer">
+    BB84 协议 — Bennett & Brassard, 1984 | 量子力学核心：测量即扰动 | 键盘 ← → 步进，R 重置
+  </div>
+</div>
+
+<script>
+// ==================== State ====================
+let N = 32;
+let eveEnabled = false;
+let phase = 'idle'; // idle | generated | sent | eve_done | measured | published | sifted | checked | done
+let autoTimer = null;
+
+let aliceBits = [], aliceBases = [], aliceStates = [];
+let bobBases = [], bobResults = [];
+let eveBases = [], eveResults = [], eveStates = [];
+let sameBasis = [], siftedAlice = [], siftedBob = [];
+let checkIndices = [], finalKey = [];
+
+// ==================== Helpers ====================
+const randBit = () => Math.random() < 0.5 ? 0 : 1;
+const randBasis = () => Math.random() < 0.5 ? '+' : '×';
+
+function bitToState(bit, basis) {
+  if (basis === '+') return bit === 1 ? 0 : 90;
+  return bit === 1 ? 45 : 135;
+}
+
+function stateArrow(state) {
+  const a = {0:'h', 90:'v', 45:'d45', 135:'d135'};
+  return a[state] || 'h';
+}
+
+function stateDeg(state) { return state + '°'; }
+
+function measureInBasis(state, basis) {
+  if (basis === '+') {
+    if (state === 0) return 1;
+    if (state === 90) return 0;
+    return randBit();
+  } else {
+    if (state === 45) return 1;
+    if (state === 135) return 0;
+    return randBit();
+  }
+}
+
+function bsym(b) { return b === '+' ? '+' : '×'; }
+function bcls(b) { return b === '+' ? 'basis-p' : 'basis-x'; }
+function bitCls(bit) { return bit === 1 ? 'bit-1' : 'bit-0'; }
+
+// ==================== Init ====================
+function initData() {
+  aliceBits = []; aliceBases = []; aliceStates = [];
+  bobBases = []; bobResults = [];
+  eveBases = []; eveResults = []; eveStates = [];
+  sameBasis = []; siftedAlice = []; siftedBob = [];
+  checkIndices = []; finalKey = [];
+  for (let i = 0; i < N; i++) {
+    const bit = randBit(), basis = randBasis();
+    aliceBits.push(bit); aliceBases.push(basis);
+    aliceStates.push(bitToState(bit, basis));
+    bobBases.push(randBasis());
+    eveBases.push(null); eveResults.push(null); eveStates.push(null);
+    bobResults.push(null);
+    sameBasis.push(false);
+  }
+}
+
+// ==================== Photon Rendering ====================
+function photonHTML(dataBits, bases, states, results, showBits, showBases, showStates, showResults, highlightFn) {
+  let html = '';
+  for (let i = 0; i < N; i++) {
+    const hCls = highlightFn ? highlightFn(i) : '';
+    let circleCls = '';
+    if (bases && bases[i]) circleCls = bases[i] === '+' ? 'basis-plus' : 'basis-cross';
+
+    // Circle content: just the arrow & angle
+    let circleInner = '';
+    if (showStates && states && states[i] != null) {
+      const arrows = {0:'→', 45:'↗', 90:'↑', 135:'↖'};
+      const deg = states[i];
+      circleInner = `<span class="deg-text">${arrows[deg]||'?'} ${stateDeg(deg)}</span>`;
+    } else if (showResults && results && results[i] != null) {
+      circleInner = `<span style="font-size:0.8rem">${results[i]}</span>`;
+    } else {
+      circleInner = `<span style="color:var(--text2)">?</span>`;
+    }
+
+    // Below circle: bit and basis
+    let infoHtml = '';
+    if (showBits && dataBits && dataBits[i] != null) {
+      infoHtml += `<span class="pi-bit ${bitCls(dataBits[i])}">${dataBits[i]}</span>`;
+    }
+    if (showBases && bases && bases[i]) {
+      infoHtml += `<span class="pi-basis ${bcls(bases[i])}">${bsym(bases[i])}</span>`;
+    }
+    if (showResults && results && results[i] != null && !showBits) {
+      infoHtml += `<span class="pi-bit">${results[i]}</span>`;
+    }
+
+    html += `<div class="photon-wrap ${hCls}">
+      <div class="photon-circle ${circleCls}">${circleInner}</div>
+      <div class="photon-info">${infoHtml}</div>
+    </div>`;
+  }
+  return html;
+}
+
+function renderAlice() {
+  const el = document.getElementById('aliceStrip');
+  if (phase === 'idle') {
+    el.innerHTML = '<span class="placeholder">等待生成随机数据...</span>';
+    return;
+  }
+  el.innerHTML = photonHTML(aliceBits, aliceBases, aliceStates, null, true, true, true, false, (i) => {
+    if (phase === 'sifted' || phase === 'checked' || phase === 'done') {
+      return sameBasis[i] ? 'match' : 'mismatch';
+    }
+    return '';
+  });
+}
+
+function renderBob() {
+  const el = document.getElementById('bobStrip');
+  if (phase === 'idle' || phase === 'generated' || phase === 'sent' || phase === 'eve_done') {
+    el.innerHTML = '<span class="placeholder">等待接收光子...</span>';
+    return;
+  }
+  el.innerHTML = photonHTML(bobResults, bobBases, null, bobResults, false, true, false, true, (i) => {
+    if (phase === 'sifted' || phase === 'checked' || phase === 'done') {
+      return sameBasis[i] ? 'match' : 'mismatch';
+    }
+    return '';
+  });
+}
+
+function renderEve() {
+  const el = document.getElementById('eveStrip');
+  if (!eveEnabled || phase === 'idle' || phase === 'generated') {
+    el.innerHTML = '<span class="placeholder">等待截获光子...</span>';
+    return;
+  }
+  el.innerHTML = photonHTML(eveResults, eveBases, eveStates, eveResults, true, true, true, true, () => '');
+}
+
+function renderChannel() {
+  const el = document.getElementById('chPhotons');
+  if (phase === 'idle' || phase === 'generated') {
+    el.innerHTML = '';
+    return;
+  }
+  let html = '';
+  const showEve = eveEnabled && (phase === 'eve_done' || phase === 'measured' || phase === 'published' || phase === 'sifted' || phase === 'checked' || phase === 'done');
+  for (let i = 0; i < N; i++) {
+    const cls = showEve ? 'ch-photon' : 'ch-photon';
+    html += `<div class="${cls}" style="font-size:0.5rem">●</div>`;
+  }
+  el.innerHTML = html;
+}
+
+function renderPubInfo() {
+  const el = document.getElementById('chPubInfo');
+  if (phase === 'published' || phase === 'sifted' || phase === 'checked' || phase === 'done') {
+    el.innerHTML = 'Bob 已公布测量基<br><span style="color:var(--alice)">Alice 已告知保留位置</span>';
+  } else if (phase === 'measured') {
+    el.innerHTML = 'Bob 正在公布测量基...';
+  } else {
+    el.innerHTML = '等待通信...';
+  }
+}
+
+// ==================== Table ====================
+function renderTable() {
+  const tbl = document.getElementById('bb84Table');
+  if (phase === 'idle' || phase === 'generated') {
+    tbl.innerHTML = '<tr><td colspan="'+(N+1)+'" style="padding:16px;color:var(--text2)">表格将在 Alice 发送数据后逐步生成...</td></tr>';
+    return;
+  }
+  let h = '<thead><tr><th>行</th>';
+  for (let i=0;i<N;i++) h+=`<th>${i+1}</th>`;
+  h+='</tr></thead><tbody>';
+
+  // ① Alice bits
+  h+= '<tr><td class="row-label">① Alice 原始 bit</td>';
+  for (let i=0;i<N;i++) h+=`<td class="${bitCls(aliceBits[i])}">${aliceBits[i]}</td>`;
+  h+= '</tr>';
+
+  // ② Alice basis
+  h+= '<tr><td class="row-label">② Alice 编码基</td>';
+  for (let i=0;i<N;i++) h+=`<td class="${bcls(aliceBases[i])}">${bsym(aliceBases[i])}</td>`;
+  h+= '</tr>';
+
+  // ③ θ(°)
+  h+= '<tr><td class="row-label">③ θ(°) 发送偏振态</td>';
+  for (let i=0;i<N;i++) {
+    const c = aliceStates[i]===0||aliceStates[i]===90?'basis-p':'basis-x';
+    h+=`<td class="${c}">${stateDeg(aliceStates[i])}</td>`;
+  }
+  h+= '</tr>';
+
+  // Eve rows
+  if (eveEnabled && (phase==='eve_done'||phase==='measured'||phase==='published'||phase==='sifted'||phase==='checked'||phase==='done')) {
+    h+= '<tr style="border-top:2px solid var(--eve)"><td class="row-label" style="color:var(--eve)">Eve 测量基</td>';
+    for (let i=0;i<N;i++) h+=`<td class="${bcls(eveBases[i])}" style="color:var(--eve)">${bsym(eveBases[i])}</td>`;
+    h+= '</tr>';
+    h+= '<tr><td class="row-label" style="color:var(--eve)">Eve 测量结果</td>';
+    for (let i=0;i<N;i++) h+=`<td style="color:var(--eve)">${eveResults[i]}</td>`;
+    h+= '</tr>';
+    h+= '<tr><td class="row-label" style="color:var(--eve)">Eve 重发偏振态</td>';
+    for (let i=0;i<N;i++) {
+      const c = eveStates[i]===0||eveStates[i]===90?'basis-p':'basis-x';
+      h+=`<td class="${c}" style="color:var(--eve)">${stateDeg(eveStates[i])}</td>`;
+    }
+    h+= '</tr>';
+  }
+
+  // ④ Bob basis
+  if (phase==='measured'||phase==='published'||phase==='sifted'||phase==='checked'||phase==='done') {
+    h+= '<tr><td class="row-label">④ Bob 测量基</td>';
+    for (let i=0;i<N;i++) h+=`<td class="${bcls(bobBases[i])}">${bsym(bobBases[i])}</td>`;
+    h+= '</tr>';
+  }
+  // ⑤ Bob result
+  if (phase==='measured'||phase==='published'||phase==='sifted'||phase==='checked'||phase==='done') {
+    h+= '<tr><td class="row-label">⑤ Bob 测量结果</td>';
+    for (let i=0;i<N;i++) {
+      const match = sameBasis[i];
+      h+=`<td class="${match?'match':'mismatch'}">${bobResults[i]}</td>`;
+    }
+    h+= '</tr>';
+  }
+  // ⑥ Same basis?
+  if (phase==='sifted'||phase==='checked'||phase==='done') {
+    h+= '<tr><td class="row-label">⑥ 基是否一致？</td>';
+    for (let i=0;i<N;i++) h+=`<td class="${sameBasis[i]?'match':'mismatch'}">${sameBasis[i]?'✓':'✗'}</td>`;
+    h+= '</tr>';
+  }
+  // ⑦ Sifted
+  if (phase==='sifted'||phase==='checked'||phase==='done') {
+    h+= '<tr><td class="row-label">⑦ 筛选密钥（基一致→保留；基不一致→丢弃）</td>';
+    for (let i=0;i<N;i++) h+= sameBasis[i] ? `<td class="match">${bobResults[i]}</td>` : '<td class="strike">丢弃</td>';
+    h+= '</tr>';
+  }
+  // ⑧ Check
+  if (phase==='checked'||phase==='done') {
+    const cs = new Set(checkIndices);
+    h+= '<tr><td class="row-label">⑧ 抽样校验（公开对比→丢弃；未公开→进入最终密钥）</td>';
+    for (let i=0;i<N;i++) {
+      if (cs.has(i)) {
+        const ok = aliceBits[i]===bobResults[i];
+        h+=`<td style="color:${ok?'var(--good)':'var(--bad)'}">${ok?'公开对比 ✓' : '公开对比 ✗'}</td>`;
+      } else if (sameBasis[i]) h+= '<td style="color:var(--good)">进入密钥</td>';
+      else h+= '<td class="strike">—</td>';
+    }
+    h+= '</tr>';
+  }
+  // ⑨ Private key
+  if (phase==='done') {
+    const cs = new Set(checkIndices);
+    h+= '<tr style="border-top:2px solid var(--good)"><td class="row-label">⑨ 最终私钥（筛选保留 + 未被公开对比 = 私密共享）</td>';
+    for (let i=0;i<N;i++) {
+      if (sameBasis[i] && !cs.has(i)) h+=`<td class="match" style="font-weight:700">${aliceBits[i]}</td>`;
+      else if (sameBasis[i]) h+= '<td style="opacity:0.4">已公开丢弃</td>';
+      else h+= '<td class="strike">—</td>';
+    }
+    h+= '</tr>';
+  }
+  h+= '</tbody>';
+  tbl.innerHTML = h;
+}
+
+// ==================== Stats ====================
+function renderStats() {
+  document.getElementById('chipN').textContent = N;
+  document.getElementById('statN').textContent = N;
+
+  const mc = sameBasis.filter(s=>s).length;
+  if (phase === 'sifted' || phase === 'checked' || phase === 'done') {
+    document.getElementById('chipMatch').textContent = mc + ' (' + Math.round(mc/N*100) + '%)';
+    document.getElementById('statMatch').textContent = mc + ' (' + Math.round(mc/N*100) + '%)';
+  } else {
+    document.getElementById('chipMatch').textContent = '-';
+    document.getElementById('statMatch').textContent = '-';
+  }
+
+  if (phase === 'checked' || phase === 'done') {
+    // Show error rate across ALL sifted bits, not just check sample
+    let totalSiftedErrors = 0, totalSifted = 0;
+    for (let i = 0; i < N; i++) {
+      if (sameBasis[i]) { totalSifted++; if (aliceBits[i] !== bobResults[i]) totalSiftedErrors++; }
+    }
+    const rate = totalSifted > 0 ? Math.round(totalSiftedErrors/totalSifted*100) : 0;
+    document.getElementById('chipErr').textContent = rate + '%';
+    document.getElementById('statErr').textContent = rate + '% (' + totalSiftedErrors + '/' + totalSifted + ')';
+    const ec = document.getElementById('statErr');
+    ec.style.color = (eveEnabled && totalSiftedErrors > 0) ? 'var(--bad)' : 'var(--good)';
+  } else {
+    document.getElementById('chipErr').textContent = '-';
+    document.getElementById('statErr').textContent = '-';
+    document.getElementById('statErr').style.color = '';
+  }
+
+  if (phase === 'done') {
+    document.getElementById('chipKey').textContent = finalKey.length + ' bit';
+    document.getElementById('statKey').textContent = finalKey.length + ' bit';
+  } else {
+    document.getElementById('chipKey').textContent = '-';
+    document.getElementById('statKey').textContent = '-';
+  }
+
+  // Eve detection
+  if (eveEnabled && (phase === 'checked' || phase === 'done')) {
+    document.getElementById('statEveCard').style.display = '';
+    let totalSiftedErrors = 0, totalSifted = 0;
+    for (let i = 0; i < N; i++) {
+      if (sameBasis[i]) { totalSifted++; if (aliceBits[i] !== bobResults[i]) totalSiftedErrors++; }
+    }
+    if (totalSiftedErrors > 0) {
+      document.getElementById('statEve').textContent = '⚠ 异常(' + totalSiftedErrors + '/' + totalSifted + ')';
+      document.getElementById('statEve').style.color = 'var(--bad)';
+    } else {
+      document.getElementById('statEve').textContent = '未检测到';
+      document.getElementById('statEve').style.color = 'var(--text2)';
+    }
+  } else {
+    document.getElementById('statEveCard').style.display = 'none';
+  }
+}
+
+// ==================== Buttons state ====================
+function updateButtons() {
+  document.getElementById('btnAliceGen').disabled = !(phase === 'idle');
+  document.getElementById('btnAliceSend').disabled = !(phase === 'generated');
+  document.getElementById('btnAliceCompare').disabled = !(phase === 'published');
+
+  document.getElementById('btnBobMeasure').disabled = !(phase === 'eve_done' || (phase === 'sent' && !eveEnabled));
+  document.getElementById('btnBobPublish').disabled = !(phase === 'measured');
+
+  document.getElementById('btnEveIntercept').disabled = !(eveEnabled && phase === 'sent');
+
+  document.getElementById('btnCheck').disabled = !(phase === 'sifted');
+  document.getElementById('btnFinal').disabled = !(phase === 'checked');
+
+  // Active panel highlighting
+  const ap = document.getElementById('alicePanel');
+  const bp = document.getElementById('bobPanel');
+  const ep = document.getElementById('evePanel');
+  ap.classList.remove('active'); bp.classList.remove('active'); ep.classList.remove('active');
+  if (phase === 'generated' || phase === 'idle') ap.classList.add('active');
+  else if (phase === 'sent' && eveEnabled) ep.classList.add('active');
+  else if (phase === 'sent' || phase === 'eve_done') bp.classList.add('active');
+  else if (phase === 'measured') bp.classList.add('active');
+  else if (phase === 'published') ap.classList.add('active');
+  else if (phase === 'sifted' || phase === 'checked' || phase === 'done') {
+    ap.classList.add('active'); bp.classList.add('active');
+  }
+
+  renderPubInfo();
+}
+
+// ==================== Toast & Alert ====================
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+function showIntrusion() {
+  document.getElementById('alertBanner').classList.add('show');
+  document.body.classList.add('intruded');
+}
+
+function hideIntrusion() {
+  document.getElementById('alertBanner').classList.remove('show');
+  document.body.classList.remove('intruded');
+}
+
+// ==================== Actions ====================
+function aliceGenerate() {
+  if (phase !== 'idle') return;
+  initData();
+  phase = 'generated';
+  toast('Alice 生成了 ' + N + ' 个随机 bit 和随机编码基');
+  refreshAll();
+}
+
+function aliceSend() {
+  if (phase !== 'generated') return;
+  phase = 'sent';
+  document.querySelectorAll('#aliceStrip .photon-wrap').forEach((el, i) => {
+    setTimeout(() => el.classList.add('sending'), i * 40);
+  });
+  toast('Alice 已将 ' + N + ' 个 bit 编码为偏振态并通过量子信道发送');
+  refreshAll();
+}
+
+function eveIntercept() {
+  if (!eveEnabled || phase !== 'sent') return;
+  phase = 'eve_done';
+  for (let i = 0; i < N; i++) {
+    eveBases[i] = randBasis();
+    eveResults[i] = measureInBasis(aliceStates[i], eveBases[i]);
+    eveStates[i] = bitToState(eveResults[i], eveBases[i]);
+  }
+  document.querySelectorAll('#eveStrip .photon-wrap').forEach((el, i) => {
+    setTimeout(() => el.classList.add('sending'), i * 40);
+  });
+  toast('⚠ Eve 截获了光子，随机测量后重发 — 量子态已被破坏！');
+  refreshAll();
+}
+
+function bobMeasure() {
+  if (phase !== 'sent' && phase !== 'eve_done') return;
+  phase = 'measured';
+  const sourceStates = (eveEnabled && eveStates.length > 0 && eveStates[0] != null) ? eveStates : aliceStates;
+  for (let i = 0; i < N; i++) {
+    bobResults[i] = measureInBasis(sourceStates[i], bobBases[i]);
+  }
+  document.querySelectorAll('#bobStrip .photon-wrap').forEach((el, i) => {
+    setTimeout(() => el.classList.add('sending'), i * 40);
+  });
+  toast('Bob 随机选择了测量基并对每个光子进行了测量');
+  refreshAll();
+}
+
+function bobPublish() {
+  if (phase !== 'measured') return;
+  phase = 'published';
+  for (let i = 0; i < N; i++) {
+    sameBasis[i] = (aliceBases[i] === bobBases[i]);
+  }
+  toast('Bob 通过经典公开信道公布了自己的测量基选择（不公布测量结果）');
+  refreshAll();
+}
+
+function aliceCompare() {
+  if (phase !== 'published') return;
+  phase = 'sifted';
+  siftedAlice = []; siftedBob = [];
+  for (let i = 0; i < N; i++) {
+    sameBasis[i] = (aliceBases[i] === bobBases[i]);
+    if (sameBasis[i]) {
+      siftedAlice.push(aliceBits[i]);
+      siftedBob.push(bobResults[i]);
+    }
+  }
+  toast('Alice 告知 Bob 基一致的位置 → 双方保留 ' + siftedAlice.length + ' 位筛选密钥');
+  refreshAll();
+}
+
+function doCheck() {
+  if (phase !== 'sifted') return;
+  phase = 'checked';
+  const siftedIdx = [];
+  for (let i = 0; i < N; i++) if (sameBasis[i]) siftedIdx.push(i);
+
+  // Fisher-Yates shuffle
+  const shuffled = [...siftedIdx];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  // Check 70% of sifted bits to maximize detection
+  const checkCnt = Math.max(1, Math.floor(shuffled.length * 0.7));
+  checkIndices = shuffled.slice(0, checkCnt).sort((a,b)=>a-b);
+
+  // Errors in check sample
+  let errors = 0;
+  for (const i of checkIndices) {
+    if (aliceBits[i] !== bobResults[i]) errors++;
+  }
+  // Also count errors across ALL sifted bits
+  let totalSiftedErrors = 0;
+  for (const i of siftedIdx) {
+    if (aliceBits[i] !== bobResults[i]) totalSiftedErrors++;
+  }
+  const siftedErrRate = Math.round(totalSiftedErrors / siftedIdx.length * 100);
+
+  if (eveEnabled && errors > 0) {
+    showIntrusion();
+    toast('⚠ 抽样校验发现误码！抽查误码率 ' + Math.round(errors/checkCnt*100) + '%（全部筛选位误码率 ' + siftedErrRate + '%）— Eve 的窃听暴露了！');
+  } else if (eveEnabled) {
+    toast('抽样误码率 0% — 本轮 Eve 侥幸未被发现（实际长密钥下几乎不可能，请增大光子数重试）');
+  } else {
+    toast('✓ 抽样校验通过！误码率 0% — 量子信道安全');
+  }
+  refreshAll();
+}
+
+function doFinal() {
+  if (phase !== 'checked') return;
+  phase = 'done';
+  finalKey = [];
+  const cs = new Set(checkIndices);
+  for (let i = 0; i < N; i++) {
+    if (sameBasis[i] && !cs.has(i)) finalKey.push(aliceBits[i]);
+  }
+  if (eveEnabled) {
+    let totalSiftedErrors = 0;
+    for (let i = 0; i < N; i++) {
+      if (sameBasis[i] && aliceBits[i] !== bobResults[i]) totalSiftedErrors++;
+    }
+    if (totalSiftedErrors > 0) {
+      showIntrusion();
+      toast('⚠ 检测到 ' + totalSiftedErrors + ' 个误码 — 窃听确认！本轮密钥已不安全，应丢弃并重新分发');
+    } else {
+      toast('✓ 本轮未检测到误码。最终私钥: ' + finalKey.join('') + ' (' + finalKey.length + ' bit) — 请增大光子数以提高检测率');
+    }
+  } else {
+    toast('✓ 安全! 最终私钥: ' + finalKey.join('') + ' (' + finalKey.length + ' bit)');
+  }
+  refreshAll();
+}
+
+// ==================== Refresh ====================
+function refreshAll() {
+  renderAlice(); renderBob(); renderEve(); renderChannel();
+  renderTable(); renderStats(); updateButtons();
+}
+
+// ==================== Toggles ====================
+function toggleStats() {
+  const el = document.getElementById('statsExpanded');
+  const icon = document.getElementById('chipIcon');
+  el.classList.toggle('open');
+  icon.style.transform = el.classList.contains('open') ? 'rotate(180deg)' : '';
+}
+
+function toggleEve() {
+  eveEnabled = !eveEnabled;
+  const btn = document.getElementById('btnEveToggle');
+  const ep = document.getElementById('evePanel');
+  if (eveEnabled) {
+    btn.textContent = 'Eve 窃听: 开';
+    btn.style.boxShadow = '0 0 12px rgba(239,68,68,0.4)';
+    ep.classList.add('visible');
+  } else {
+    btn.textContent = 'Eve 窃听: 关';
+    btn.style.boxShadow = '';
+    ep.classList.remove('visible');
+  }
+  resetAll();
+}
+
+function changeN() {
+  N = parseInt(document.getElementById('bitCount').value);
+  resetAll();
+}
+
+// ==================== Auto play ====================
+function autoPlay() {
+  resetAll();
+  const steps = [
+    { delay: 600,  fn: aliceGenerate },
+    { delay: 1200, fn: aliceSend },
+  ];
+  if (eveEnabled) {
+    steps.push({ delay: 1500, fn: eveIntercept });
+  }
+  steps.push({ delay: 1400, fn: bobMeasure });
+  steps.push({ delay: 1400, fn: bobPublish });
+  steps.push({ delay: 1400, fn: aliceCompare });
+  steps.push({ delay: 1400, fn: doCheck });
+  steps.push({ delay: 1600, fn: doFinal });
+
+  let t = 0;
+  for (const s of steps) {
+    t += s.delay;
+    autoTimer = setTimeout(() => s.fn(), t);
+  }
+}
+
+// ==================== Reset ====================
+function resetAll() {
+  if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+  phase = 'idle';
+  hideIntrusion();
+  aliceBits = []; aliceBases = []; aliceStates = [];
+  bobBases = []; bobResults = [];
+  eveBases = []; eveResults = []; eveStates = [];
+  sameBasis = []; siftedAlice = []; siftedBob = [];
+  checkIndices = []; finalKey = [];
+  initData();
+  refreshAll();
+}
+
+// ==================== Keyboard ====================
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    const map = {
+      'idle': aliceGenerate, 'generated': aliceSend,
+      'sent': eveEnabled ? eveIntercept : bobMeasure,
+      'eve_done': bobMeasure, 'measured': bobPublish,
+      'published': aliceCompare, 'sifted': doCheck, 'checked': doFinal,
+    };
+    if (map[phase]) map[phase]();
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    const reverse = {
+      'generated': resetAll, 'sent': () => { phase='generated'; refreshAll(); },
+      'eve_done': () => { phase='sent'; refreshAll(); },
+      'measured': () => { phase=eveEnabled?'eve_done':'sent'; refreshAll(); },
+      'published': () => { phase='measured'; refreshAll(); },
+      'sifted': () => { phase='published'; refreshAll(); },
+      'checked': () => { phase='sifted'; refreshAll(); },
+      'done': () => { phase='checked'; refreshAll(); },
+    };
+    if (reverse[phase]) reverse[phase]();
+  } else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetAll(); }
+});
+
+// ==================== Boot ====================
+initData();
+refreshAll();
+</script>
+</body>
+</html>

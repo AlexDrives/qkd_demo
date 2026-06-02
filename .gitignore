@@ -1,0 +1,10 @@
+# Large files (>50MB can't push to GitHub)
+cvqkd实验图.png
+
+# Office temp files
+~$*.pptx
+~$*.docx
+
+# System files
+.DS_Store
+Thumbs.db
